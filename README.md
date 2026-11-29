@@ -3,7 +3,7 @@
 > 浏览器里离线运行的 3D 台钓（台湾钓法）浮漂物理实验室：真实轮廓浮漂、完整线组、玻璃缸光学场景，以及基于摄影扫描鲫鱼的鱼口行为与漂相实验。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-201%20passing-brightgreen)](#测试)
+[![Tests](https://img.shields.io/badge/tests-205%20passing-brightgreen)](#测试)
 [![Offline](https://img.shields.io/badge/runtime-100%25%20offline-informational)](#快速开始)
 
 ![总览](docs/screenshots/overview.png)
@@ -121,12 +121,12 @@ node browser-check.cjs --scope artifacts/browser/scope-desktop.png
 
 ## 测试与验证
 
-- **纯 Node 单元测试**：`node --test tests/*.test.cjs`；本轮清理后重跑 **201 项全部通过**（Apple Silicon macOS，Node 24）。[历史 188 项日志](<docs/validation/legacy/qa-performance-unit.log>)仅对应当时版本。
+- **纯 Node 单元测试**：`node --test tests/*.test.cjs`；合并上游最新修复后重跑 **205 项全部通过**（Apple Silicon macOS，Node 24）。[历史 188 项日志](<docs/validation/legacy/qa-performance-unit.log>)仅对应当时版本。
 - **浏览器回归**：[浏览器检查脚本](<browser-check.cjs>)连接本机 Chrome 调试端口，覆盖桌面/手机视口、工作台拖动、观漂相机、水体清澈度与鱼实验；新截图和同名 JSON 默认写入 `artifacts/browser/`，按模式与视口区分。请使用独立 Chrome 调试 profile，不要让脚本导航日常浏览器标签页。
 - **数值报告重跑**：`UPDATE_FISH_QA=1 node --test tests/fish-behavior.test.cjs` 写入 `artifacts/fish/qa-fish-experiments.json`，不覆盖归档证据。
 - **模型与资产 QA**：[扫描资产说明](<assets/crucian-scan/README.md>)及其独立几何、纹理、GLB 校验记录保持不变。
 
-根目录的历史迭代截图、重复日志和中间探针报告已清理；仍被验收报告引用的最小完整证据链集中在[历史验证归档](<docs/validation/legacy/README.md>)。归档包含当时的网页 SHA256，**只证明对应历史构建，不自动证明后来重新构建的页面**。阶段基线、版权说明、源资产及 README 截图全部保留。本地 `artifacts/` 与旧式根目录生成物由[忽略规则](<.gitignore>)排除，不应批量提交新的运行产物。
+根目录的历史迭代截图、重复日志和中间探针报告已清理；合并上游修复时新增的验收截图/记录归档到[历史验证归档](<docs/validation/legacy/README.md>)，不再占用根目录。归档包含当时的网页 SHA256，**只证明对应历史构建，不自动证明后来重新构建的页面**。阶段基线、版权说明、源资产及 README 截图全部保留。本地 `artifacts/` 与旧式根目录生成物由[忽略规则](<.gitignore>)排除，不应批量提交新的运行产物。
 
 ### 帧率偏低怎么办
 

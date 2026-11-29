@@ -94,7 +94,7 @@ node tools/verify-performance.cjs
 
 ## 本次结果
 
-本机为 **Apple M1、Chrome 158、ANGLE Metal（headless）**，与此前历史证据中的 M3 Pro 不同，不能混用两代数字。构建产物 `index.html` 5,288,441 字节（SHA256 见报告），DPR=2 与 DPR=1 各 2 次全新文档载入，桌面/移动模拟共 20 场景全部通过[性能验收器](<tools/verify-performance.cjs>)。
+本机为 **Apple M1、Chrome 158、ANGLE Metal（headless）**，与此前历史证据中的 M3 Pro 不同，不能混用两代数字。构建产物 `index.html` 5,290,917 字节（SHA256 见报告），DPR=2 与 DPR=1 各 2 次全新文档载入，桌面/移动模拟共 20 场景全部通过[性能验收器](<tools/verify-performance.cjs>)。
 
 | 项目 | 旧构建（同探针） | 当前 |
 |---|---:|---:|

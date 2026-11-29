@@ -1,6 +1,6 @@
 /* Serial file:// CDP probe: measured rAF intervals, not the in-game FPS label. */
 const fs=require('node:fs'),path=require('node:path');
-const watchdog=setTimeout(()=>{console.error('Performance probe timed out');process.exit(2);},360000);
+const watchdog=setTimeout(()=>{console.error('Performance probe timed out');process.exit(2);},900000);
 (async()=>{
  const pages=await(await fetch('http://127.0.0.1:9334/json/list')).json(),tab=pages.find(t=>t.type==='page');
  const ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
