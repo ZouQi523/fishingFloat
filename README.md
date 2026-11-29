@@ -3,7 +3,7 @@
 > 浏览器里离线运行的 3D 台钓（台湾钓法）浮漂物理实验室：真实轮廓浮漂、完整线组、玻璃缸光学场景，以及基于摄影扫描鲫鱼的鱼口行为与漂相实验。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-188%20passing-brightgreen)](#测试)
+[![Tests](https://img.shields.io/badge/tests-201%20passing-brightgreen)](#测试)
 [![Offline](https://img.shields.io/badge/runtime-100%25%20offline-informational)](#快速开始)
 
 ![总览](docs/screenshots/overview.png)
@@ -24,7 +24,7 @@
 - **玻璃缸与光学**：同一场景的双相机「观漂小窗」（与主视图共享物理快照）、水面折射/反射、深度散射与清澈度调节，桌面与手机视口适配。
 - **鲫鱼行为实验**：基于 ffish.asia 银鲫摄影扫描（约 18 cm、19,900 三角面）；巡游/发现/接近/观察/吸饵/吐饵/抬头/含饵游动/蹭线/逃离十态状态机；八种手动实验（轻啄、快吸、吸入吐出、含饵抬头、横向游走、含饵下潜、蹭线、试探）；固定种子可复现、暂停/单步/慢放、最近 10 s 露目与事件曲线。
 - **整鱼接触近似**：以扫描高模与渲染网格构建保守碰撞包络，包含连续摆尾扫掠；鱼嘴取真实口缘顶点质心，与物理嘴位置对齐。
-- **60 FPS 性能目标**：固定物理步长与精度不降级；单文件网页按阶段解压/执行并显示真实阶段，预稳定分片让出主线程，砂石高度场离线烘焙为同源缓存，重复阴影/反射错峰复用。
+- **60 FPS 性能目标**：固定物理步长与精度不降级；Retina 按原生 DPR（上限 2）绘制，超预算时先降反射、再降水下透射，最后才小幅降画布，不靠整体模糊换帧率；启动按像素预算快速校准，5K 全屏也能约 1 秒进入可玩档；检测到软件 WebGL 时 HUD 明确标注“软件渲染”并提示开启硬件加速；单文件网页按阶段解压/执行并显示真实阶段，预稳定分片让出主线程，砂石高度场离线烘焙为同源缓存，重复阴影/反射错峰复用。
 - **可验证**：纯 Node 单元测试 + Chrome CDP 桌面/手机视口回归，实验记录与验收报告随仓库提供。
 
 <table>
@@ -46,7 +46,7 @@ cd fishingFloat
 open index.html        # macOS；Windows 可直接双击，Linux 用 xdg-open index.html
 ```
 
-要求浏览器支持 **WebGL2** 与 gzip `DecompressionStream`（Chrome/Edge 80+、Firefox 113+、Safari 16.4+）。
+要求浏览器支持 **WebGL2** 与 gzip `DecompressionStream`（Chrome/Edge 80+、Firefox 113+、Safari 16.4+）。性能验收在 **Chrome / ANGLE Metal** 上完成；其他浏览器未做同等验证，若遇到异常低帧率请优先使用 Chrome/Edge 并确认已开启硬件加速。
 
 ### 方式二：从源码重新构建单文件
 
@@ -68,8 +68,11 @@ node --test tests/*.test.cjs
 浏览器级检查（可选，需要本机 Chrome 以 `--remote-debugging-port=9334` 启动，Node 24）：
 
 ```sh
-node browser-check.cjs --regression preview-updated.png
-MOBILE=1 node browser-check.cjs --regression preview-mobile-regression.png
+node browser-check.cjs --regression
+MOBILE=1 node browser-check.cjs --regression
+# 默认分别输出 artifacts/browser/regression-{desktop,mobile}.png 和同名 JSON
+# 显式路径仍可使用，父目录会自动创建：
+node browser-check.cjs --scope artifacts/browser/scope-desktop.png
 ```
 
 ## 项目结构
@@ -84,7 +87,9 @@ MOBILE=1 node browser-check.cjs --regression preview-mobile-regression.png
 ├── tools/                # Blender 建模与扫描导入脚本
 ├── assets/               # 银鲫扫描资产、纹理与模型 QA 记录
 ├── baselines/            # 阶段基线快照与 SHA256 清单
-├── docs/screenshots/     # README 截图
+├── docs/screenshots/     # README 截图（保留）
+├── docs/validation/legacy/  # 历史验收的精简证据链（非当前构建保证）
+├── artifacts/            # 本地重跑产生的截图/报告/日志（忽略，不提交）
 ├── research/             # 立项调研资料（GitHub 同类项目实况核查）
 ├── PERFORMANCE.md        # 60 FPS 原则、离线加载与性能验证
 ├── PHYSICS.md            # 物理模型、参数与 API 说明
@@ -115,11 +120,24 @@ MOBILE=1 node browser-check.cjs --regression preview-mobile-regression.png
 
 ## 测试与验证
 
-- **纯 Node 单元测试**：`node --test tests/*.test.cjs`，当前 188 项通过（Apple Silicon macOS，Node 24）。
-- **浏览器回归**：`browser-check.cjs` 连接本机 Chrome 调试端口，覆盖桌面/手机视口、工作台拖动、观漂相机、水体清澈度与鱼实验；运行记录见 `qa-*.log`、`preview-*.png/json`。
-- **模型与资产 QA**：`assets/crucian-scan/` 下的 `geometry-qa.json`、`runtime-qa.json`、`glb-reimport-qa.json` 与独立校验脚本。
+- **纯 Node 单元测试**：`node --test tests/*.test.cjs`；本轮清理后重跑 **201 项全部通过**（Apple Silicon macOS，Node 24）。[历史 188 项日志](<docs/validation/legacy/qa-performance-unit.log>)仅对应当时版本。
+- **浏览器回归**：[浏览器检查脚本](<browser-check.cjs>)连接本机 Chrome 调试端口，覆盖桌面/手机视口、工作台拖动、观漂相机、水体清澈度与鱼实验；新截图和同名 JSON 默认写入 `artifacts/browser/`，按模式与视口区分。请使用独立 Chrome 调试 profile，不要让脚本导航日常浏览器标签页。
+- **数值报告重跑**：`UPDATE_FISH_QA=1 node --test tests/fish-behavior.test.cjs` 写入 `artifacts/fish/qa-fish-experiments.json`，不覆盖归档证据。
+- **模型与资产 QA**：[扫描资产说明](<assets/crucian-scan/README.md>)及其独立几何、纹理、GLB 校验记录保持不变。
 
-本仓库把上述实验记录一并保留，作为可复查的验收证据，而不是只保留结论。
+根目录的历史迭代截图、重复日志和中间探针报告已清理；仍被验收报告引用的最小完整证据链集中在[历史验证归档](<docs/validation/legacy/README.md>)。归档包含当时的网页 SHA256，**只证明对应历史构建，不自动证明后来重新构建的页面**。阶段基线、版权说明、源资产及 README 截图全部保留。本地 `artifacts/` 与旧式根目录生成物由[忽略规则](<.gitignore>)排除，不应批量提交新的运行产物。
+
+### 帧率偏低怎么办
+
+右下角性能文字会显示 `FPS · 档位 · 画布像素`，先按它判断：
+
+1. 出现 **`· 软件渲染`**：浏览器未开启硬件加速。请在浏览器设置中启用“使用图形加速/硬件加速”并重启；软件 WebGL 无法达到 60 FPS。
+2. 显示 **`保底 · … · 设备性能不足`**：已到最低档仍不达标。关闭占用 GPU/CPU 的程序、缩小窗口（5K 全屏最重），优先使用 Chrome/Edge，并在 `chrome://gpu` 确认硬件加速已启用。
+3. 显示 **`清晰/均衡`** 但持续低帧：确认打开的是重新构建的 `index.html` 并刷新；旧构建没有慢帧保护与启动校准。
+4. 只有开启鱼实验才明显下降：鱼实验的整鱼蒙皮、接触查询和面板遥测属于 **CPU 成本**，降分辨率只能减轻 GPU 部分。弱 CPU 或系统高负载时保底档也可能不达标，HUD 会如实显示。
+5. **切到别的窗口/被遮挡/系统息屏锁屏后掉到 30 或个位数**：这是浏览器/WKWebView 的 rAF 节流，不是程序变慢。页面可见时会自动申请屏幕唤醒锁；HUD 会显示“自适应暂停”，切回窗口即恢复，不会因此永久降低画质。
+
+当前性能验收每个视口覆盖五种状态：默认、API 启鱼抬头、**真实勾选“开启鱼物理作用”**、**开启自主行为**、放大观漂，全部从全新页面开始并等待档位稳定。
 
 ## 许可
 

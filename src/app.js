@@ -51,9 +51,28 @@ window.__FLOAT_APP_READY__ = (async function () {
 
   /* =========================== 渲染器 / 场景 =========================== */
   const canvas = document.getElementById('c');
-  const renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
-  // Reserve fill-rate headroom on Retina displays; automatic tiers may reduce pixels, never physics.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  // Native Retina detail first; optical captures adapt before the visible canvas.
+  // At 2x, hardware MSAA mostly duplicates detail that native pixels already carry
+  // and costs several milliseconds of fill; keep it for 1x/1.5x displays instead.
+  const initialQuality = window.FloatPerformance.create({devicePixelRatio:window.devicePixelRatio}).settings();
+  const renderer = new T.WebGLRenderer({ canvas: canvas, antialias: initialQuality.pixelRatio < 1.75 });
+  renderer.setPixelRatio(initialQuality.pixelRatio);
+  // A software WebGL context cannot reach 60 FPS with this scene. Say so instead
+  // of silently shipping a blurry, single-digit-FPS page; the quality ladder still
+  // runs at its cheapest tier so interaction remains possible.
+  const gpuInfo = (() => {
+    try {
+      const gl = renderer.getContext(), debug = gl.getExtension('WEBGL_debug_renderer_info');
+      return String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch (error) { return 'unknown'; }
+  })();
+  const softwareRendering = /swiftshader|llvmpipe|software|basic render/i.test(gpuInfo);
+  if (softwareRendering) {
+    const lowest = window.FloatPerformance.TIERS[window.FloatPerformance.TIERS.length - 1];
+    const ratio = Math.max(Math.min(1, window.devicePixelRatio || 1), (window.devicePixelRatio || 1) * lowest.scale);
+    renderer.setPixelRatio(ratio);
+    console.warn('FLOAT LAB：浏览器正在使用软件 WebGL（' + gpuInfo + '），无法保证 60 FPS。请在浏览器设置中开启硬件加速后重新打开。');
+  }
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -509,7 +528,11 @@ window.__FLOAT_APP_READY__ = (async function () {
   /* 左侧观漂：同一副浮漂几何、同一个物理快照，独立固定视角。 */
   const floatScope = window.FloatScope.create({THREE:T,renderer,scene,source:floatGroup,
     floatLength:F_LEN,tipLength:S_BODY0,bandLength:BAND,waterY:WATER_Y,
-    beforeRender:(viewCamera,viewport)=>optics.capture([waterVol,meniscus,arrowB,arrowW,arrowR],viewCamera,viewport),
+    beforeRender:(viewCamera,viewport)=>{
+      const ratio=renderer.getPixelRatio();
+      optics.capture([waterVol,meniscus,arrowB,arrowW,arrowR],viewCamera,
+        {width:viewport.width*ratio,height:viewport.height*ratio});
+    },
     afterRender:()=>optics.bindCamera(camera)});
   function positionFloatScope() {
     const panel=document.getElementById('floatScope'),hud=document.getElementById('hud').getBoundingClientRect();
@@ -1305,12 +1328,21 @@ window.__FLOAT_APP_READY__ = (async function () {
   let lastPanelAt=-Infinity,lastPerformanceAt=-Infinity;
   const adaptivePerformance=window.FloatPerformance.create({
     devicePixelRatio:window.devicePixelRatio||1,
-    onQuality:q=>{renderer.setPixelRatio(q.pixelRatio);optics.setQuality(q);resize();}
+    viewportPixels:Math.max(1,window.innerWidth*window.innerHeight),
+    startTier:softwareRendering?window.FloatPerformance.TIERS.length-1:0,
+    onQuality:()=>resize()
   });
-  document.addEventListener('visibilitychange',()=>{
-    adaptivePerformance.suspend(document.hidden);
-    clock.getDelta(); // Background-tab suspension is not a slow rendering sample.
-  });
+  // Browsers throttle rAF for background/occluded windows (Safari can drop to
+  // 30 or 3 FPS). That is not GPU load, so do not sample or remember tiers while
+  // the window is hidden or unfocused; resume with a clean timing window.
+  let windowFocused=document.hasFocus();
+  function syncAdaptiveSuspension(){
+    adaptivePerformance.suspend(!windowFocused||document.hidden);
+    clock.getDelta();
+  }
+  document.addEventListener('visibilitychange',syncAdaptiveSuspension);
+  window.addEventListener('blur',()=>{windowFocused=false;syncAdaptiveSuspension();});
+  window.addEventListener('focus',()=>{windowFocused=true;syncAdaptiveSuspension();});
 
   function animate() {
     const frameStart=performance.now();
@@ -1365,17 +1397,50 @@ window.__FLOAT_APP_READY__ = (async function () {
     adaptivePerformance.sample({intervalMs:realDt*1000,workMs:performance.now()-frameStart,now:frameStart});
     if(frameStart-lastPerformanceAt>=500){
       const p=adaptivePerformance.snapshot(),status=document.getElementById('performanceStatus');
-      if(status)status.textContent=p.fps===null?'60 FPS目标 · 测量中':`${p.fps.toFixed(0)} FPS · 自动画质：${p.name}${p.belowTargetAtMinimum?' · 设备性能不足':''}`;
+      if(status)status.textContent=p.fps===null?'60 FPS目标 · 测量中'
+        :`${p.fps.toFixed(0)} FPS · ${p.name} · ${canvas.width}×${canvas.height}${p.belowTargetAtMinimum?' · 设备性能不足':''}${softwareRendering?' · 软件渲染':''}${p.suspended?' · 自适应暂停':''}`;
       lastPerformanceAt=frameStart;
     }
     requestAnimationFrame(animate);
   }
 
+  /* An idle display can sleep while the lab is being watched, and WebKit then
+   * throttles requestAnimationFrame to single digits. Keep the screen awake while
+   * the page is visible; release it as soon as the tab/window is hidden. This
+   * cannot override a manual lock, and unsupported browsers simply skip it. */
+  let screenWakeLock=null;
+  async function keepScreenAwake(){
+    if(document.hidden||!(navigator.wakeLock&&typeof navigator.wakeLock.request==='function'))return;
+    try{
+      screenWakeLock=await navigator.wakeLock.request('screen');
+      screenWakeLock.addEventListener?.('release',()=>{screenWakeLock=null;});
+    }catch(error){screenWakeLock=null;}
+  }
+  function syncScreenWakeLock(){
+    if(document.hidden){screenWakeLock?.release?.();screenWakeLock=null;}
+    else void keepScreenAwake();
+  }
+  document.addEventListener('visibilitychange',syncScreenWakeLock);
+  // Some WebKit builds only grant a wake lock after user activation; retry on
+  // the first interaction without blocking anything if it is unsupported.
+  const wakeOnGesture=()=>{if(!screenWakeLock)void keepScreenAwake();};
+  window.addEventListener('pointerdown',wakeOnGesture,{passive:true});
+  window.addEventListener('keydown',wakeOnGesture,{passive:true});
+  void keepScreenAwake();
+
   /* =========================== 自适应 =========================== */
+  const drawingBufferSize=new T.Vector2();
+  let lastViewportW=0,lastViewportH=0;
   function resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = Math.max(1,window.innerWidth), h = Math.max(1,window.innerHeight);
+    const viewportChanged=w!==lastViewportW||h!==lastViewportH;
+    lastViewportW=w;lastViewportH=h;
+    const quality=adaptivePerformance.setDevicePixelRatio(window.devicePixelRatio||1,viewportChanged);
+    if(renderer.getPixelRatio()!==quality.pixelRatio)renderer.setPixelRatio(quality.pixelRatio);
     renderer.setSize(w, h, false);
-    optics.resize(w,h);
+    renderer.getDrawingBufferSize(drawingBufferSize);
+    optics.setQuality(quality);
+    optics.resize(drawingBufferSize.x,drawingBufferSize.y);
     camera.aspect = w / h;
     // 竖屏时拉远一点，保证整缸可见
     camera.fov = w / h < .8 && viewMode==='tank' ? 50 : 38;
@@ -1383,6 +1448,12 @@ window.__FLOAT_APP_READY__ = (async function () {
     positionFloatScope();
   }
   window.addEventListener('resize', function () { resize();if(!seatWorkshop.isOpen())setView(viewMode);else seatWorkshop.resize();if (trimOpen) resizeTrim(); });
+  // Moving between monitors can change DPR without changing CSS viewport size.
+  function watchDisplayDensity(){
+    const media=window.matchMedia(`(resolution: ${window.devicePixelRatio||1}dppx)`);
+    media.addEventListener('change',()=>{resize();if(trimOpen)resizeTrim();watchDisplayDensity();},{once:true});
+  }
+  watchDisplayDensity();
   resize();
 
   function refreshFish(){syncRig();const s=fishSimulation.snapshot(rigState);fishView.update({...s.fish,speed:Math.hypot(s.fish.velocity.x,s.fish.velocity.y,s.fish.velocity.z)});updateHUD();return s;}
@@ -1414,7 +1485,7 @@ window.__FLOAT_APP_READY__ = (async function () {
   boot.mark('gpu-prewarm-end');
   await boot.stage('绘制首个可交互场景');
   window.floatLab = {
-    performance:{snapshot:()=>adaptivePerformance.snapshot()},
+    performance:{snapshot:()=>({...adaptivePerformance.snapshot(),gpu:gpuInfo,softwareRendering})},
     physics:P,tackle:window.TaiwanRig,
     getState:()=>({...rig.snapshot(),topY:floatY,velocityY:floatVY,leadMass,castPhase,paused}),
     getRenderState:()=>({

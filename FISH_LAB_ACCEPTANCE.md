@@ -2,11 +2,13 @@
 
 记录日期：2026-11-25。范围为现有玻璃缸实验室；**未开发正式室外钓场**。本页依据已落盘的模型、独立 QA、Node 日志与 Chrome 回归记录整理，不把画面真实感等同于实鱼力学标定。
 
+> **历史验收说明：** 本页描述记录日期对应的版本，文中的“当前”“最终”均指当时构建。原始浏览器证据与机器摘要已整理到[历史验证归档](<docs/validation/legacy/README.md>)；清理重复中间产物不等于重新执行验收。下文计数、帧率及加载时间只适用于摘要中记录的网页 SHA256，不自动代表后续源码或重新打包结果。新检查输出到 `artifacts/`，应重新核对网页哈希、设备和运行条件。
+
 ## 1. 交付入口与最终机器值
 
 - [离线单文件网页](<index.html>)：用支持 WebGL2 及 gzip DecompressionStream 的现代浏览器本地打开；模型、原摄影纹理与运行依赖内嵌，不依靠运行时下载。
 - [中文操作指南](<FISH_LAB_GUIDE.md>)、[物理说明](<PHYSICS.md>)及[先行开发方案](<FISH_LAB_PLAN.md>)：实验步骤、受力路径、参数对照和适用边界。
-- **最终发布的网页字节数、网页 SHA256、浏览器检查总数及各组结果，以[最终机器摘要](<qa-fish-final-summary.json>)与其指向的最后一轮原始记录为准。** 本文不固定这些随重新打包、交互增补而变化的数值。
+- **最终发布的网页字节数、网页 SHA256、浏览器检查总数及各组结果，以[最终机器摘要](<docs/validation/legacy/qa-fish-final-summary.json>)与其指向的最后一轮原始记录为准。** 本文不固定这些随重新打包、交互增补而变化的数值。
 
 观漂小窗双击放大已在最终重建后完成桌面及移动视口回归，含真实鼠标双击、Chrome 触摸双击模拟、按钮、Esc、横竖屏适配和只读物理验证。共十组浏览器记录均为最终版本。后续未验证的修改不能沿用本次验收；最终数值与 HTML 校验值见机器摘要。
 
@@ -69,9 +71,9 @@
 
 ### 5.2 Node：性能版 188 项通过
 
-[当前完整日志](<qa-performance-unit.log>)记录 188 项通过、0 项失败；原扫描阶段的 [135 项日志](<qa-scan-unit-final.log>)保留为历史证据，不冒充当前完整回归。覆盖原线组、光学、观漂相机和控制，以及行为复现、八实验、外力释放、钩重、整鱼姿态扫描、真实地形局部支撑、无解报告、源网格连续变形、加载调度、自动画质与缓存逐位比较。
+[当前完整日志](<docs/validation/legacy/qa-performance-unit.log>)记录 188 项通过、0 项失败；原扫描阶段的 [135 项日志](<docs/validation/legacy/qa-scan-unit-final.log>)保留为历史证据，不冒充当前完整回归。覆盖原线组、光学、观漂相机和控制，以及行为复现、八实验、外力释放、钩重、整鱼姿态扫描、真实地形局部支撑、无解报告、源网格连续变形、加载调度、自动画质与缓存逐位比较。
 
-主要实现对应[行为与协调器测试](<tests/fish-behavior.test.cjs>)、[耦合回归](<tests/fish-coupling.test.cjs>)、[整鱼接触测试](<tests/fish-collision.test.cjs>)及[扫描资产／实际变形顶点测试](<tests/fish-scan.test.cjs>)。最终通过数及网页 SHA 以[机器摘要](<qa-fish-final-summary.json>)所指最后一轮日志为准。
+主要实现对应[行为与协调器测试](<tests/fish-behavior.test.cjs>)、[耦合回归](<tests/fish-coupling.test.cjs>)、[整鱼接触测试](<tests/fish-collision.test.cjs>)及[扫描资产／实际变形顶点测试](<tests/fish-scan.test.cjs>)。最终通过数及网页 SHA 以[机器摘要](<docs/validation/legacy/qa-fish-final-summary.json>)所指最后一轮日志为准。
 
 ### 5.3 Chrome：已有桌面／手机模拟共十组回归，错误为零
 
@@ -79,25 +81,25 @@
 
 | 回归类别 | 桌面 1440×1000 | 手机模拟视口 390×844 |
 | --- | --- | --- |
-| 通用控件 | [JSON](<preview-performance-regression-desktop.json>) · [画面](<preview-performance-regression-desktop.png>) | [JSON](<preview-performance-regression-mobile.json>) · [画面](<preview-performance-regression-mobile.png>) |
-| 指针与原工作台交互 | [JSON](<preview-performance-drag-desktop.json>) · [画面](<preview-performance-drag-desktop.png>) | [JSON](<preview-performance-drag-mobile.json>) · [画面](<preview-performance-drag-mobile.png>) |
-| 原场景观漂相机 | [JSON](<preview-performance-scope-desktop.json>) · [画面](<preview-performance-scope-desktop.png>) | [JSON](<preview-performance-scope-mobile.json>) · [画面](<preview-performance-scope-mobile.png>) |
-| 水体与 GPU 光学采样 | [JSON](<preview-performance-water-desktop.json>) · [画面](<preview-performance-water-desktop.png>) | [JSON](<preview-performance-water-mobile.json>) · [画面](<preview-performance-water-mobile.png>) |
-| 鱼实验实际操作 | [JSON](<preview-performance-fish-desktop.json>) · [画面](<preview-performance-fish-desktop.png>) | [JSON](<preview-performance-fish-mobile.json>) · [画面](<preview-performance-fish-mobile.png>) |
+| 通用控件 | [JSON](<docs/validation/legacy/preview-performance-regression-desktop.json>) · [画面](<docs/validation/legacy/preview-performance-regression-desktop.png>) | [JSON](<docs/validation/legacy/preview-performance-regression-mobile.json>) · [画面](<docs/validation/legacy/preview-performance-regression-mobile.png>) |
+| 指针与原工作台交互 | [JSON](<docs/validation/legacy/preview-performance-drag-desktop.json>) · [画面](<docs/validation/legacy/preview-performance-drag-desktop.png>) | [JSON](<docs/validation/legacy/preview-performance-drag-mobile.json>) · [画面](<docs/validation/legacy/preview-performance-drag-mobile.png>) |
+| 原场景观漂相机 | [JSON](<docs/validation/legacy/preview-performance-scope-desktop.json>) · [画面](<docs/validation/legacy/preview-performance-scope-desktop.png>) | [JSON](<docs/validation/legacy/preview-performance-scope-mobile.json>) · [画面](<docs/validation/legacy/preview-performance-scope-mobile.png>) |
+| 水体与 GPU 光学采样 | [JSON](<docs/validation/legacy/preview-performance-water-desktop.json>) · [画面](<docs/validation/legacy/preview-performance-water-desktop.png>) | [JSON](<docs/validation/legacy/preview-performance-water-mobile.json>) · [画面](<docs/validation/legacy/preview-performance-water-mobile.png>) |
+| 鱼实验实际操作 | [JSON](<docs/validation/legacy/preview-performance-fish-desktop.json>) · [画面](<docs/validation/legacy/preview-performance-fish-desktop.png>) | [JSON](<docs/validation/legacy/preview-performance-fish-mobile.json>) · [画面](<docs/validation/legacy/preview-performance-fish-mobile.png>) |
 
 鱼实验回归包含实际回调、固定步暂停／单步、慢放、状态配置、真实钩重、工作台同步冻结、含饵与实际节点力、自然抬头露目变化、真实变形嘴缘、同种子历史，以及实验过程中实际变形顶点相对场景砂石、缸壁和水面的净空检查。离线检查验证了无外链脚本／样式和无网络资源请求。
 
-**手机列是桌面 Chrome 的移动视口及触摸事件模拟，不是手机真机、Safari 或全浏览器兼容性认证。** 双击放大后的实际画面见[放大预览](<preview-scope-expanded-desktop.png>)；最终计数以最后重建后更新的[机器摘要](<qa-fish-final-summary.json>)为准。
+**手机列是桌面 Chrome 的移动视口及触摸事件模拟，不是手机真机、Safari 或全浏览器兼容性认证。** 双击放大后的实际画面见[放大预览](<docs/validation/legacy/preview-scope-expanded-desktop.png>)；最终计数以最后重建后更新的[机器摘要](<docs/validation/legacy/qa-fish-final-summary.json>)为准。
 
 ### 5.4 模型与数值记录入口
 
 - [扫描鱼六视图](<assets/crucian-scan/contact-sheet.png>)、[真实口缘标记特写](<assets/crucian-scan/mouth-landmarks.png>)：用于核对体形、原摄影颜色、完整鱼鳍和真实口缘；特写的头部裁切只是预览裁切，不是整鱼损坏。
-- [当前数值实验记录](<qa-fish-experiments.json>)：以此及[操作指南](<FISH_LAB_GUIDE.md>)读取本模型下实际位移、作用力、释放和配置敏感性，不沿用旧程序鱼的位移表。
+- [当前数值实验记录](<docs/validation/legacy/qa-fish-experiments.json>)：以此及[操作指南](<FISH_LAB_GUIDE.md>)读取本模型下实际位移、作用力、释放和配置敏感性，不沿用旧程序鱼的位移表。
 - [模型说明与可复现处理流程](<assets/crucian-scan/README.md>)：记录源文件、许可、处理过程和三个独立检查入口；旧程序鱼预览不作为本扫描版本的模型证据。
 
 ### 5.5 60 FPS 原则与加载体验
 
-新增[60 FPS 性能原则及完整结果](<PERFORMANCE.md>)：保留 240 Hz / 24 次物理解算，仅自适应视觉采样。当前双视口及高像素比共九场景约 60 FPS，P95/P99 ≤16.8 ms，无 >33.5 ms 帧。单文件从 12.32 MB 缩至 5.28 MB，最长启动任务从 1402–1667 ms 降到 206–221 ms；完整就绪中位数约 1.77–1.78 秒，比暖缓存基线增加约 0.2 秒，不能宣传全面提速。[最终性能机器摘要](<qa-performance-final-summary.json>)将所有新回归绑定到同一网页 SHA，确认冻结的摄影网格与碰撞资产源码未变。
+新增[60 FPS 性能原则及完整结果](<PERFORMANCE.md>)：保留 240 Hz / 24 次物理解算，仅自适应视觉采样。当前双视口及高像素比共九场景约 60 FPS，P95/P99 ≤16.8 ms，无 >33.5 ms 帧。单文件从 12.32 MB 缩至 5.28 MB，最长启动任务从 1402–1667 ms 降到 206–221 ms；完整就绪中位数约 1.77–1.78 秒，比暖缓存基线增加约 0.2 秒，不能宣传全面提速。[最终性能机器摘要](<docs/validation/legacy/qa-performance-final-summary.json>)将所有新回归绑定到同一网页 SHA，确认冻结的摄影网格与碰撞资产源码未变。
 
 ## 6. 验收边界
 

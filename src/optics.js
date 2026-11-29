@@ -11,22 +11,33 @@
       // Weak keys avoid retaining a removed inset camera (allocation is lazy).
       const views = new WeakMap(), allocatedViews = new Set();
       let primarySize = { width: 640, height: 480 };
-      let opticalScale = 1, reflectionInterval = 3;
-      const captureSize = ({ width, height }) => {
+      let opticalScale = 1, reflectionScale = .5, reflectionInterval = 3;
+      // All input dimensions are drawing-buffer pixels, NOT CSS pixels. Transmission
+      // carries fine submerged markings, while the softer reflection has its own budget.
+      const pixelBudgets = Object.freeze({ refraction: 4 * 1024 * 1024, reflection: 1024 * 1024 });
+      const hardwareLimit = renderer.capabilities && renderer.capabilities.maxTextureSize;
+      const maxDimension = Number.isFinite(hardwareLimit) && hardwareLimit >= 1 ? Math.min(4096, hardwareLimit) : 4096;
+      const captureSize = ({ width, height }, scale, pixels, edge) => {
         width = Number.isFinite(width) ? Math.max(1, width) : 1;
         height = Number.isFinite(height) ? Math.max(1, height) : 1;
-        const scale = opticalScale * Math.min(1, 1000 / Math.max(width, height));
-        return { width: Math.max(1, Math.round(width * scale)),
-          height: Math.max(1, Math.round(height * scale)) };
+        // Divide before multiplying to avoid overflow for malformed huge viewports.
+        const budgetScale = Math.min(scale, edge / Math.max(width, height), Math.sqrt(pixels / width / height));
+        return { width: Math.max(1, Math.floor(width * budgetScale)),
+          height: Math.max(1, Math.floor(height * budgetScale)) };
       };
-      function viewState(viewCamera) {
+      const captureSizes = viewport => ({
+        refraction: captureSize(viewport, opticalScale, pixelBudgets.refraction, maxDimension),
+        reflection: captureSize(viewport, reflectionScale, pixelBudgets.reflection, Math.min(2048, maxDimension))
+      });
+      function viewState(viewCamera, viewport = primarySize) {
         let state = views.get(viewCamera);
         if (!state) {
-          const initialSize = captureSize(primarySize);
+          const sizes = captureSizes(viewport), initialSize = sizes.refraction;
           const refraction = new T.WebGLRenderTarget(initialSize.width, initialSize.height,
             { type: T.HalfFloatType });
           refraction.depthTexture = new T.DepthTexture(initialSize.width, initialSize.height, T.UnsignedIntType);
-          state = { refraction, reflection: new T.WebGLRenderTarget(initialSize.width, initialSize.height,
+          state = { role: viewCamera === camera ? 'main' : 'inset', refraction,
+            reflection: new T.WebGLRenderTarget(sizes.reflection.width, sizes.reflection.height,
               { type: T.HalfFloatType }), mirror: viewCamera.clone(),
             reflectMatrix: new T.Matrix4(), inverseViewProjection: new T.Matrix4(), frame: 0, reflectionValid: false, reflectionOffset: viewCamera === camera ? 0 : 1 };
           views.set(viewCamera, state);
@@ -34,11 +45,15 @@
         }
         return state;
       }
-      function sizeState(state, size) {
-        if (state.refraction.width === size.width && state.refraction.height === size.height) return;
-        state.refraction.setSize(size.width, size.height);
-        state.reflection.setSize(size.width, size.height);
-        state.frame = 0; state.reflectionValid = false; // A resized capture has no valid pixels yet.
+      function sizeState(state, sizes) {
+        for (const name of ['refraction', 'reflection']) {
+          const buffer = state[name], size = sizes[name];
+          if (buffer.width === size.width && buffer.height === size.height) continue;
+          buffer.setSize(size.width, size.height);
+          if (name === 'reflection') {
+            state.frame = 0; state.reflectionValid = false; // Resized mirror pixels are invalid.
+          }
+        }
       }
       const bias = new T.Matrix4().set(.5,0,0,.5, 0,.5,0,.5, 0,0,.5,.5, 0,0,0,1);
       const uniforms = {
@@ -196,9 +211,11 @@
       return {
         mesh, volumeMaterial,
         bindCamera,
-        setQuality({opticalScale: scale = 1, reflectionInterval: interval = 3} = {}) {
-          opticalScale = Math.max(.35, Math.min(1, Number(scale) || 1));
-          reflectionInterval = Math.max(1, Math.min(12, Math.round(Number(interval) || 3)));
+        setQuality({opticalScale: scale = 1, reflectionScale: mirrorScale = .5, reflectionInterval: interval = 3} = {}) {
+          const bounded = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+          opticalScale = bounded(scale, .35, 1, 1);
+          reflectionScale = bounded(mirrorScale, .2, 1, .5);
+          reflectionInterval = Math.round(bounded(interval, 1, 12, 3));
         },
         dispose() {
           for (const state of allocatedViews) { state.refraction.dispose(); state.reflection.dispose(); }
@@ -211,7 +228,12 @@
         },
         snapshot() { return {
           surfaceTransparency: uniforms.surfaceTransparency.value,
-          opticalScale, reflectionInterval,
+          opticalScale, reflectionScale, reflectionInterval,
+          captureUnits: 'drawing-buffer-pixels', pixelBudgets: { ...pixelBudgets },
+          views: Array.from(allocatedViews, state => ({ role: state.role,
+            refraction: { width: state.refraction.width, height: state.refraction.height },
+            reflection: { width: state.reflection.width, height: state.reflection.height },
+            reflectionValid: state.reflectionValid })),
           attenuationModel: 'beer-lambert-depth', volumeScattering: true,
           extinction: uniforms.extinction.value.toArray(),
           waterColor: uniforms.waterTint.value.getHexString(),
@@ -228,11 +250,11 @@
         resize(w,h) {
           primarySize = { width: w, height: h };
           const state = views.get(camera);
-          if (state) sizeState(state, captureSize(primarySize));
+          if (state) sizeState(state, captureSizes(primarySize));
         },
         capture(hidden = [], viewCamera = camera, viewport = primarySize) {
-          const state = viewState(viewCamera);
-          sizeState(state, captureSize(viewport));
+          const state = viewState(viewCamera, viewport);
+          sizeState(state, captureSizes(viewport));
           bindCamera(viewCamera);
           const prev = renderer.getRenderTarget();
           const cubeFace = renderer.getActiveCubeFace ? renderer.getActiveCubeFace() : 0;

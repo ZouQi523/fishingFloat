@@ -32,7 +32,7 @@ function state(renderer) {
     scissorTest: renderer.scissorTest, clippingPlanes: renderer.clippingPlanes,
     autoClear: renderer.autoClear };
 }
-function fixture(lighting) {
+function fixture(lighting, capabilities) {
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(45, 1.5, .01, 100);
   camera.position.set(1, 2, 3); camera.lookAt(0, .8, 0);
@@ -44,6 +44,7 @@ function fixture(lighting) {
   const hidden = new T.Group(), alreadyHidden = new T.Group();
   alreadyHidden.visible = false; scene.add(hidden, alreadyHidden);
   const renderer = {
+    capabilities,
     target: { name: 'original-cube' }, cubeFace: 4, mipLevel: 2,
     viewport: new T.Vector4(13, 17, 800, 600), scissor: new T.Vector4(19, 23, 100, 200),
     scissorTest: true, clippingPlanes: [new T.Plane(new T.Vector3(1, 0, 0), 3)],
@@ -102,7 +103,8 @@ test('one original scene and water mesh serve distinct perspective and orthograp
   assert.equal(renderer.captures[1].camera.isPerspectiveCamera, true);
   assert.notEqual(renderer.captures[1].camera, f.camera);
   assert.deepEqual(array(renderer.captures[1].camera.projectionMatrix), array(f.camera.projectionMatrix));
-  assert.deepEqual(renderer.captures[0].viewport, [0, 0, 1000, 667]);
+  assert.deepEqual(renderer.captures[0].viewport, [0, 0, 1200, 800]);
+  assert.deepEqual(renderer.captures[1].viewport, [0, 0, 600, 400]);
   optics.capture([f.waterVolume, f.hidden], f.scope, { width: 300, height: 480 });
   assert.equal(renderer.captures[2].camera, f.scope, 'inset refraction uses its actual second camera');
   const reflected = renderer.captures[3];
@@ -217,13 +219,14 @@ test('primary resize and inset viewport sizes remain independent, capped and non
   const primary = f.renderer.captures[0].target;
   f.optics.capture([f.waterVolume], f.scope, { width: 300, height: 2400 });
   const inset = f.renderer.captures[2].target;
-  assert.equal(inset.width, 125); assert.equal(inset.height, 1000);
+  assert.equal(inset.width, 300); assert.equal(inset.height, 2400);
   assert.notEqual(primary.depthTexture, inset.depthTexture);
   assert.equal(primary.depthTexture.isDepthTexture, true);
   assert.equal(inset.depthTexture.isDepthTexture, true);
   f.optics.resize(4000, 2000);
-  assert.equal(primary.width, 1000); assert.equal(primary.height, 500);
-  assert.equal(inset.width, 125); assert.equal(inset.height, 1000);
+  assert.equal(primary.width, 2896); assert.equal(primary.height, 1448);
+  assert.ok(primary.width * primary.height <= 4 * 1024 * 1024);
+  assert.equal(inset.width, 300); assert.equal(inset.height, 2400);
   f.optics.capture([f.waterVolume], f.scope, { width: 0, height: -30 });
   assert.equal(inset.width, 1); assert.equal(inset.height, 1);
   assert.equal(f.renderer.captures.at(-1).camera.isOrthographicCamera, true,
@@ -493,15 +496,94 @@ test('water scattering and highlights use supplied illumination while real refra
 test('adaptive optical scale applies once per camera and resize keeps projection/depth coherent',()=>{
   const f=fixture();f.optics.setQuality({opticalScale:.5,reflectionInterval:6});f.optics.resize(1440,1000);
   f.optics.capture([f.waterVolume]);
-  assert.deepEqual(f.renderer.captures[0].viewport,[0,0,500,347]);
+  assert.deepEqual(f.renderer.captures[0].viewport,[0,0,720,500]);
   f.optics.capture([f.waterVolume],f.scope,{width:300,height:480});
   assert.deepEqual(f.renderer.captures[2].viewport,[0,0,150,240]);
   f.optics.bindCamera(f.scope);assert.equal(f.uniforms.tDepth.value,f.renderer.captures[2].target.depthTexture);
   f.optics.bindCamera();assert.equal(f.uniforms.tDepth.value,f.renderer.captures[0].target.depthTexture);
   assert.equal(f.optics.snapshot().reflectionInterval,6);
   f.optics.setQuality({opticalScale:1,reflectionInterval:3});f.optics.resize(1440,1000);
-  f.optics.capture([f.waterVolume]);assert.deepEqual(f.renderer.captures.at(-2).viewport,[0,0,1000,694]);
+  f.optics.capture([f.waterVolume]);assert.deepEqual(f.renderer.captures.at(-1).viewport,[0,0,1440,1000]);
 });
+test('native transmission and half-resolution reflection use independent pixel budgets', () => {
+  const f = fixture();
+  f.optics.resize(1920, 1080); f.optics.capture([f.waterVolume]);
+  assert.deepEqual(f.renderer.captures[0].viewport, [0, 0, 1920, 1080]);
+  assert.deepEqual(f.renderer.captures[1].viewport, [0, 0, 960, 540]);
+  f.optics.capture([f.waterVolume], f.scope, { width: 600, height: 960 });
+  assert.deepEqual(f.renderer.captures[2].viewport, [0, 0, 600, 960]);
+  assert.deepEqual(f.renderer.captures[3].viewport, [0, 0, 300, 480]);
+  const snapshot = f.optics.snapshot();
+  assert.equal(snapshot.captureUnits, 'drawing-buffer-pixels');
+  assert.equal(snapshot.views.length, 2);
+  assert.equal(snapshot.views[0].role, 'main'); assert.equal(snapshot.views[1].role, 'inset');
+  snapshot.views[0].refraction.width = 1; snapshot.pixelBudgets.refraction = 1;
+  assert.equal(f.optics.snapshot().views[0].refraction.width, 1920);
+  assert.equal(f.optics.snapshot().pixelBudgets.refraction, 4 * 1024 * 1024);
+});
+
+test('large, narrow and invalid viewports remain within area, edge and hardware budgets', () => {
+  for (const hardware of [undefined, 1024]) {
+    const f = fixture(undefined, hardware && { maxTextureSize: hardware });
+    for (const [width, height] of [[3840, 2160], [8000, 8000], [100000, 20], [20, 100000], [1e308, 1e308], [NaN, Infinity], [0, -100]]) {
+      f.optics.capture([f.waterVolume], f.camera, { width, height });
+      const snapshot = f.optics.snapshot();
+      for (const name of ['refraction', 'reflection']) {
+        const size = snapshot.views[0][name];
+        assert.ok(Number.isInteger(size.width) && size.width >= 1);
+        assert.ok(Number.isInteger(size.height) && size.height >= 1);
+        assert.ok(size.width * size.height <= snapshot.pixelBudgets[name]);
+        assert.ok(Math.max(size.width, size.height) <= (hardware || (name === 'refraction' ? 4096 : 2048)));
+      }
+    }
+  }
+});
+
+test('reflection-only downgrade preserves transmission target and refreshes mirror immediately', () => {
+  const f = fixture(); f.optics.resize(1920, 1080); f.optics.capture([f.waterVolume]);
+  const transmission = f.renderer.captures[0].target, reflection = f.renderer.captures[1].target;
+  let transmissionResizes = 0, reflectionResizes = 0;
+  transmission.addEventListener('dispose', () => transmissionResizes++);
+  reflection.addEventListener('dispose', () => reflectionResizes++);
+  f.optics.setQuality({ opticalScale: 1, reflectionScale: .35, reflectionInterval: 4 });
+  f.optics.capture([f.waterVolume]);
+  assert.equal(f.renderer.captures.length, 4, 'new mirror dimensions trigger immediate initialization');
+  assert.equal(transmissionResizes, 0); assert.equal(reflectionResizes, 1);
+  assert.equal(transmission.width, 1920); assert.equal(transmission.height, 1080);
+  assert.equal(reflection.width, 672); assert.equal(reflection.height, 378);
+  f.optics.capture([f.waterVolume]);
+  assert.equal(reflectionResizes, 1, 'unchanged viewport does not churn GPU allocations');
+  assert.equal(f.renderer.captures.length, 5, 'stable mirror follows the requested interval');
+});
+
+test('performance tiers strictly reduce optical pixel work without changing scene or projection', () => {
+  const tiers = require('../src/performance.js').TIERS;
+  const f = fixture(), projection = array(f.camera.projectionMatrix), originalMeshes = meshes(f.scene);
+  let previousCost = Infinity;
+  for (const tier of tiers) {
+    f.optics.setQuality(tier); f.optics.resize(1920, 1080); f.optics.capture([f.waterVolume]);
+    const view = f.optics.snapshot().views[0];
+    const cost = view.refraction.width * view.refraction.height + view.reflection.width * view.reflection.height / tier.reflectionInterval;
+    assert.ok(cost < previousCost, `${tier.name} reduces amortized offscreen pixels`); previousCost = cost;
+    assert.deepEqual(array(f.camera.projectionMatrix), projection);
+    assert.deepEqual(meshes(f.scene), originalMeshes);
+  }
+});
+
+test('quality clamps nonfinite inputs and independent scales without changing physical water', () => {
+  const f = fixture();
+  f.optics.setQuality({ opticalScale: NaN, reflectionScale: Infinity, reflectionInterval: -Infinity });
+  assert.equal(f.optics.snapshot().opticalScale, 1);
+  assert.equal(f.optics.snapshot().reflectionScale, .5);
+  assert.equal(f.optics.snapshot().reflectionInterval, 3);
+  f.optics.setQuality({ opticalScale: 0, reflectionScale: 0, reflectionInterval: 100 });
+  assert.equal(f.optics.snapshot().opticalScale, .35);
+  assert.equal(f.optics.snapshot().reflectionScale, .2);
+  assert.equal(f.optics.snapshot().reflectionInterval, 12);
+  assert.equal(f.optics.mesh.position.y, .8);
+  assert.deepEqual(array(f.uniforms.waterBoundsMax.value), [1, .8, .5]);
+});
+
 test('staggered views avoid synchronized six-pass reflection spikes after initialization',()=>{
   const f=fixture();for(let frame=0;frame<15;frame++){
     const before=f.renderer.captures.length;

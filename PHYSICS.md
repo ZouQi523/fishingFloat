@@ -295,7 +295,7 @@ python3 build.py
 
 图形层 [光学模块](<src/optics.js>) 的折射、反射、焦散和水面效果属于视觉近似，不改变排水与接触求解。可在获准使用浏览器时检查桌面/移动端视口、默认全缸、面板移漂/移铅、无配件拾取的视角观察、锁铅/跑铅、提竿、触底、暂停、真实线径与辅助线开关的一致性。
 
-[浏览器检查脚本](<browser-check.cjs>) 连接已有 Chrome 调试端口 9334，需要提供全局 `WebSocket` 的 Node（例如 Node 24）。它会导航页面、调整视口并写截图/JSON，**不是纯只读 Node 测试**：
+[浏览器检查脚本](<browser-check.cjs>) 连接已有 Chrome 调试端口 9334，需要提供全局 `WebSocket` 的 Node（例如 Node 24）。请使用独立调试 profile；脚本会导航页面、调整视口并写截图/JSON，**不是纯只读 Node 测试**。默认产物写入被忽略的 `artifacts/browser/`，历史验收记录集中在[验证归档](<docs/validation/legacy/README.md>)，不作为后来重建页面的自动通过证明：
 
 ```sh
 node browser-check.cjs
@@ -305,14 +305,16 @@ MOBILE=1 node browser-check.cjs
 `--regression` 运行当前 TaiwanRig 的[浏览器交互断言](<tests/browser-actions.cjs>)，覆盖独立移漂 / 移铅工作台、草稿提交 / 取消及边界、无场景标签及禁用配件拾取、固定线长、连续拓扑、线重、水面承托与受力显示、锁铅 / 跑铅、提竿牵引、剪铅、暂停、外部配置和视口布局。`--drag` 运行[真实 CDP 鼠标、触摸与键盘检查](<tests/browser-drag.cjs>)，验证工作台配件和手柄拖动、键盘调整、草稿隔离、确认 / 取消、指针捕获丢失和触摸取消回滚、焦点限制与返回、原运行 / 暂停状态恢复；同时保留鱼缸点击 / 拖动不改线组、不误开剪铅以及旋转 / 缩放视角检查。桌面和手机视口分别执行。
 
 ```sh
-node browser-check.cjs --regression preview-updated.png
-MOBILE=1 node browser-check.cjs --regression preview-mobile-regression.png
-node browser-check.cjs --drag preview-tank.png
-MOBILE=1 node browser-check.cjs --drag preview-mobile.png
-node browser-check.cjs --scope preview-scope-camera.png
-MOBILE=1 node browser-check.cjs --scope preview-scope-camera-mobile.png
-node browser-check.cjs --water preview-water-opaque.png
-MOBILE=1 node browser-check.cjs --water preview-water-opaque-mobile.png
+node browser-check.cjs --regression
+MOBILE=1 node browser-check.cjs --regression
+node browser-check.cjs --drag
+MOBILE=1 node browser-check.cjs --drag
+node browser-check.cjs --scope
+MOBILE=1 node browser-check.cjs --scope
+node browser-check.cjs --water
+MOBILE=1 node browser-check.cjs --water
+# 默认写 artifacts/browser/<模式>-<desktop|mobile>.png 与同名 JSON
+# 可传第二个参数覆盖截图路径；只接受 .png，父目录自动创建
 ```
 
 上一阶段（鱼行为接入前）验证记录：82 项 Node 单元测试全部通过（含 19 项同场景观漂相机测试、18 项多相机水体光学/深度消光/真实光源绑定/资源释放测试）；1440×1000 桌面和 390×844 手机视口各通过 89 项通用回归、147 项真实指针/工作台交互检查、147 项观漂相机断言及 58 项水体清澈度/深度散射断言，JavaScript 错误为 0。光学测试覆盖独立深度附件、正确的每相机逆视图投影矩阵、正交平行视线、共享水体边界/消光参数、实时原光源及渲染资源释放。清澈度验证读取两视图真实 GPU 像素：0%、35%、100% 画面不同，恢复 100% 后画面完全一致；相机实际静止后才比较固定像素，并检查滑条键盘操作及物理状态不变。新增脱离 DOM 的独立 GPU 标靶夹具直接调用同一生产水面/侧面材质，覆盖透视/正交 × 水面/侧面 × 深度 1.5 cm/80 cm × 清澈度 100%/35%/0% 共 24 组黑白对比度采样、23 项断言：35% 保留浅层目标至少 45% 的清水对比度，80 cm 深层目标降至清水对比度的 4% 以下，0% 即使浅层也不可分辨；夹具不修改用户场景或物理，完成后释放 WebGL 资源。相机检查验证原始场景/浮漂 UUID 相同、20° 独立视角、真实位姿和渲染状态恢复；不再将复制模型视为同场景相机。浏览器检查显式激活页面的可见/焦点状态并等待实际动画帧，恢复模拟时验证物理时间推进。移动端检查采用桌面 Chrome 的移动视口，不等同于真机触控或 Safari 验证。
@@ -346,4 +348,4 @@ MOBILE=1 node browser-check.cjs --water preview-water-opaque-mobile.png
 - 释放后检验竖向负载/露目自然恢复；原求解器没有水平床面摩擦或绝对回位弹簧，横移后可停在新的 x/z 平衡，不能硬拉回原坐标。
 - 有符号露目按漂尾水上长度/轴向投影除以 15.7mm/目估计，负数表示没顶。接近水平时投影下限 0.08 防除零，此时读数不再等于正常竖漂可见彩格数。
 
-[数值报告](<qa-fish-experiments.json>) 记录八实验各 4000 ticks、移漂/饵重对照和两档钩重各 5000 ticks。默认各实验线长误差低于 2.7μm；抬头漂脚最大抬升约 23.12mm，而底钩下潜仅约 1.57mm 上移/0.34mm 下移，后者是底支撑限制而非失败。移漂座 0.32m 抬升约 25.98mm，0.70m 松线配置接近零；这才是配置依赖的物理结果。具体最终断言数和浏览器证据见[本阶段验收报告](<FISH_LAB_ACCEPTANCE.md>)。
+[数值报告](<docs/validation/legacy/qa-fish-experiments.json>) 记录八实验各 4000 ticks、移漂/饵重对照和两档钩重各 5000 ticks。默认各实验线长误差低于 2.7μm；抬头漂脚最大抬升约 23.12mm，而底钩下潜仅约 1.57mm 上移/0.34mm 下移，后者是底支撑限制而非失败。移漂座 0.32m 抬升约 25.98mm，0.70m 松线配置接近零；这才是配置依赖的物理结果。具体最终断言数和浏览器证据见[本阶段验收报告](<FISH_LAB_ACCEPTANCE.md>)。

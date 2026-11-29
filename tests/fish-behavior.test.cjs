@@ -326,7 +326,9 @@ test('write optional quantitative QA report without changing production files', 
   if (!process.env.UPDATE_FISH_QA) return;
   const experiments = Object.fromEntries(Object.entries(outcomes).filter(([id]) => Object.hasOwn(F.experiments, id))
     .map(([id, { snapshot, ...metrics }]) => [id, metrics]));
-  fs.writeFileSync(path.join(__dirname, '../qa-fish-experiments.json'), JSON.stringify({
+  const output = path.join(__dirname, '../artifacts/fish/qa-fish-experiments.json');
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, JSON.stringify({
     seed: SEED, dt: H, ticks: 4000, experiments, configurationSensitivity: outcomes.configurationSensitivity,
     hookMassSensitivity: outcomes.hookMassSensitivity,
     note: 'Snapshots sampled every 12 ticks; actual force and physical-node extrema observed each tick. Horizontal release offset is not expected to vanish in the original rig.'
