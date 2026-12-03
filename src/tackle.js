@@ -51,6 +51,7 @@
       leadLocked: r.leadLocked !== false, leaderLengths: [0, 1].map(i => clamp(num(leaders[i], defaults.leaderLengths[i]), .01, 5)),
       rodTip: point(num(rod.x, -.5), num(rod.y, 1.1), num(rod.z, .025)) };
     if (hookMassG !== undefined) normalized.hookMassG = clamp(hookMassG, 0, .3);
+    if (r.baitLineClearance) normalized.baitLineClearance = true;
     return normalized;
   }
   const bins = Array.from({ length: 48 }, (_, i) => {
@@ -426,6 +427,37 @@
         if (d < min && min > 0) {
           const u = d > 1e-10 ? scale(delta, 1 / d) : point(1, 0, 0), correction = (min - d) / (inv[4] + inv[5]);
           nodes[4] = add(nodes[4], scale(u, -correction * inv[4])); nodes[5] = add(nodes[5], scale(u, correction * inv[5]));
+        }
+        // Rigid-body bait vs opposing leader clearance (prevents long leader piercing upper bait).
+        if (o.baitLineClearance && o.baitMassG > 0 && o.baitRadius > 0) {
+          const la = leaderAnchor(), clearR = o.baitRadius + o.subDiameter * 0.5 + 0.0007;
+          for (let baitIdx = 0; baitIdx < 2; baitIdx++) {
+            const lineIdx = 1 - baitIdx, bi = 4 + baitIdx, li = 4 + lineIdx;
+            const bx = nodes[bi].x + (baitIdx === 0 ? 0.0022 : -0.0022);
+            const by = nodes[bi].y - C.BAIT_OFFSET;
+            const bz = nodes[bi].z;
+            const abx = nodes[li].x - la.x, aby = nodes[li].y - la.y, abz = nodes[li].z - la.z;
+            const ab2 = abx * abx + aby * aby + abz * abz;
+            if (ab2 < 1e-10) continue;
+            const t = clamp(((bx - la.x) * abx + (by - la.y) * aby + (bz - la.z) * abz) / ab2, 0.05, 0.98);
+            const qx = la.x + t * abx, qy = la.y + t * aby, qz = la.z + t * abz;
+            const dx = bx - qx, dy = by - qy, dz = bz - qz;
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist < clearR) {
+              // Push apart predominantly in horizontal plane so bait swings cleanly beside the line.
+              let hx = dx, hz = dz, hlen = Math.hypot(hx, hz);
+              if (hlen < 1e-6) { hx = baitIdx === 0 ? 1 : -1; hz = 0; hlen = 1; }
+              const nx = hx / hlen, nz = hz / hlen;
+              const overlap = clearR - dist;
+              const wB = inv[bi], wL = inv[li] * t * t;
+              const wSum = wB + wL;
+              if (wSum > 0) {
+                const lam = overlap / wSum;
+                nodes[bi].x += nx * lam * wB; nodes[bi].z += nz * lam * wB;
+                nodes[li].x -= nx * lam * inv[li] * t; nodes[li].z -= nz * lam * inv[li] * t;
+              }
+            }
+          }
         }
         for (let i = 0; i < 6; i++) {
           const penetration = o.bottomY + radii[i] - nodes[i].y;

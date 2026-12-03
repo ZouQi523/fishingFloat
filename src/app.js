@@ -27,7 +27,7 @@ window.__FLOAT_APP_READY__ = (async function () {
   let leadMass = 4.00;
   let paused = false, viewMode = 'tank', showForces = false, showGuides = true;
   // 这是一副已经绑好的线组；移漂、移铅只改变线上的位置，不重新裁线。
-  const FIXED_LINE = Object.freeze({mainLength:1.20,leaderLengths:Object.freeze([.12,.15])});
+  const FIXED_LINE = Object.freeze({mainLength:1.20,leaderLengths:Object.freeze([.12,.15]),baitLineClearance:true});
   const rig = window.TaiwanRig.create({ ...physicsOptions, ...FIXED_LINE, leadMassG: leadMass });
   function configureRig(patch){return rig.configure({...patch,...FIXED_LINE});}
   // Exactly the original 4,800 steps, in small batches that allow loading UI to paint.
@@ -769,29 +769,266 @@ window.__FLOAT_APP_READY__ = (async function () {
   const swivelBarrel=new T.Mesh(new T.CylinderGeometry(.00037,.00037,.0038,16),metalMat);
   swivelBarrel.position.y=-.003;swivelGroup.add(swivelBarrel);
 
-  // 子线 + 钩 + 饵
+  // 子线 + 钩（经典台钓袖钩：扁头无孔钩柄 + 绑钩线圈 + 长直钩柄 + 方圆钩底 + 渐细针尖）+ 饵
+  function createSodeHookGeometries() {
+    const wirePts = [
+      new T.Vector3(0, -0.0004, 0),
+      new T.Vector3(0, -0.0035, 0),
+      new T.Vector3(0, -0.0078, 0),
+      new T.Vector3(0, -0.0110, 0),
+      new T.Vector3(0.00018, -0.0129, 0),
+      new T.Vector3(0.00095, -0.01455, 0),
+      new T.Vector3(0.00235, -0.01530, 0),
+      new T.Vector3(0.00385, -0.01515, 0),
+      new T.Vector3(0.00505, -0.01420, 0),
+      new T.Vector3(0.00568, -0.01255, 0),
+      new T.Vector3(0.00578, -0.01030, 0),
+      new T.Vector3(0.00565, -0.00810, 0),
+    ];
+    const curve = new T.CatmullRomCurve3(wirePts, false, 'centripetal', 0.45);
+    const segs = 72, radial = 12, baseR = 0.00024;
+    const pts = curve.getSpacedPoints(segs);
+    const pos = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const p = pts[i];
+      const tan = (i === 0
+        ? pts[1].clone().sub(pts[0])
+        : i === segs
+          ? pts[segs].clone().sub(pts[segs - 1])
+          : pts[i + 1].clone().sub(pts[i - 1])
+      ).normalize();
+      // 2D XY 平面无扭转标架：法向在 XY 平面内，副法向固定为 +Z
+      const nx = -tan.y, ny = tan.x;
+      // 针尖段平滑渐细，钩弯段微扁打（侧向略窄、平面略宽）
+      const tipT = u > 0.85 ? (u - 0.85) / 0.15 : 0;
+      const taper = 1 - 0.92 * Math.pow(tipT, 1.35);
+      const forge = Math.exp(-Math.pow((u - 0.62) / 0.16, 2));
+      const rx = baseR * taper * (1 + 0.12 * forge);
+      const rz = baseR * taper * (1 - 0.16 * forge);
+      for (let j = 0; j < radial; j++) {
+        const a = (j / radial) * Math.PI * 2;
+        const c = Math.cos(a), s = Math.sin(a);
+        pos.push(p.x + nx * c * rx, p.y + ny * c * rx, p.z + s * rz);
+      }
+    }
+    const tipCenterIdx = (segs + 1) * radial;
+    const tipEnd = pts[segs];
+    pos.push(tipEnd.x, tipEnd.y + 0.00005, tipEnd.z);
+    for (let i = 0; i < segs; i++) {
+      for (let j = 0; j < radial; j++) {
+        const jn = (j + 1) % radial;
+        const a = i * radial + j, b = a - j + jn, c = a + radial, d = b + radial;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    for (let j = 0; j < radial; j++) {
+      const jn = (j + 1) % radial;
+      idx.push(segs * radial + j, tipCenterIdx, segs * radial + jn);
+    }
+    const wireGeo = new T.BufferGeometry();
+    wireGeo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    wireGeo.setIndex(idx);
+    wireGeo.computeVertexNormals();
+
+    // 钩柄扁头（撞木）
+    const spadeGeo = new T.SphereGeometry(1, 14, 10);
+    spadeGeo.scale(0.00044, 0.00068, 0.00014);
+
+    // 绑钩线圈（5.5 圈紧绕尼龙子线）
+    const coilPts = [];
+    const turns = 5.5, coilSteps = 66, coilR = 0.00031;
+    for (let i = 0; i <= coilSteps; i++) {
+      const t = i / coilSteps;
+      const ang = t * turns * Math.PI * 2;
+      coilPts.push(new T.Vector3(Math.cos(ang) * coilR, -0.0011 - t * 0.0021, Math.sin(ang) * coilR));
+    }
+    const snellGeo = new T.TubeGeometry(new T.CatmullRomCurve3(coilPts), 64, 0.000085, 6, false);
+
+    return { wireGeo, spadeGeo, snellGeo };
+  }
+
+  const sodeHookGeos = createSodeHookGeometries();
+  const sodeHookMat = new T.MeshStandardMaterial({ color: 0xdce5ec, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.0 });
+  const snellMat = new T.MeshStandardMaterial({ color: 0xe6f0f5, roughness: 0.35, metalness: 0.05, transparent: true, opacity: 0.72 });
   const hooks = [];
   for (let k = 0; k < 2; k++) {
-
     const hook = new T.Group();
-    const hookMat = new T.MeshStandardMaterial({ color: 0xc8d6de, roughness: 0.3, metalness: 0.9 });
-    const shank = new T.Mesh(new T.CylinderGeometry(0.00020, 0.00020, 0.012, 12), hookMat);
-    shank.position.y = -0.006;
-    hook.add(shank);
-    const bend = new T.Mesh(new T.TorusGeometry(0.0035, 0.00020, 8, 24, Math.PI * 1.15), hookMat);
-    bend.position.y = -0.012;
-    bend.rotation.z = Math.PI * 0.55;
-    hook.add(bend);
+    const wire = new T.Mesh(sodeHookGeos.wireGeo, sodeHookMat);
+    wire.castShadow = true;
+    hook.add(wire);
+    const spade = new T.Mesh(sodeHookGeos.spadeGeo, sodeHookMat);
+    spade.position.set(-0.00008, -0.00028, 0);
+    spade.rotation.z = 0.16;
+    hook.add(spade);
+    const snell = new T.Mesh(sodeHookGeos.snellGeo, snellMat);
+    hook.add(snell);
     // 饵料
     const bait = new T.Mesh(
       new T.SphereGeometry(0.0042, 24, 20),
       window.FloatOptics.addMicroSurface(new T.MeshStandardMaterial({ color: 0x987143, roughness: 1 }), 3600, .35)
     );
-    bait.position.set(k?.0025:-.0025, -0.016, 0);
-    hook.rotation.y=k?Math.PI:0;
+    bait.position.set(0.0022, -P.constants.BAIT_OFFSET, 0);
+    hook.userData.bait = bait;
+    hook.rotation.y = k ? Math.PI : 0;
     hook.add(bait);
     scene.add(hook);
     hooks.push(hook);
+  }
+
+  // 饵料入水雾化（溶散粉雾与碎屑 + 逐渐减重直至残留饵芯底限）
+  const BAIT_RESIDUAL_RATIO = 0.52;
+  const BAIT_DISSOLVE_TAU = 26;
+  let baseBaitMassG = physicsOptions.baitMassG;
+  let currentBaitMassG = baseBaitMassG;
+  let baitSoakTime = 0;
+  let baitDissolving = baseBaitMassG > 0;
+  let baitEmitCarry = 0;
+
+  const MIST_COUNT = 180;
+  const mistPos = new Float32Array(MIST_COUNT * 3);
+  const mistCol = new Float32Array(MIST_COUNT * 3);
+  const mistPool = Array.from({ length: MIST_COUNT }, () => ({
+    active: false, age: 0, life: 1, vx: 0, vy: 0, vz: 0, r: 0.72, g: 0.56, b: 0.36
+  }));
+  for (let i = 0; i < MIST_COUNT; i++) mistPos[i * 3 + 1] = -10;
+  const mistGeo = new T.BufferGeometry();
+  mistGeo.setAttribute('position', new T.BufferAttribute(mistPos, 3));
+  mistGeo.setAttribute('color', new T.BufferAttribute(mistCol, 3));
+  const mistSpriteCanvas = document.createElement('canvas');
+  mistSpriteCanvas.width = 64; mistSpriteCanvas.height = 64;
+  const mctx = mistSpriteCanvas.getContext('2d');
+  const mgrad = mctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  mgrad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  mgrad.addColorStop(0.45, 'rgba(255,255,255,0.42)');
+  mgrad.addColorStop(1, 'rgba(255,255,255,0)');
+  mctx.fillStyle = mgrad;
+  mctx.fillRect(0, 0, 64, 64);
+  const mistTex = new T.CanvasTexture(mistSpriteCanvas);
+  const mistMat = new T.PointsMaterial({
+    map: mistTex, vertexColors: true, transparent: true, opacity: 0.55,
+    depthWrite: false, size: 0.0042, sizeAttenuation: true
+  });
+  const baitMist = new T.Points(mistGeo, mistMat);
+  baitMist.frustumCulled = false;
+  scene.add(baitMist);
+
+  function clearBaitMist() {
+    baitEmitCarry = 0;
+    for (let i = 0; i < MIST_COUNT; i++) {
+      mistPool[i].active = false;
+      mistPos[i * 3 + 1] = -10;
+      mistCol[i * 3] = 0; mistCol[i * 3 + 1] = 0; mistCol[i * 3 + 2] = 0;
+    }
+    mistGeo.attributes.position.needsUpdate = true;
+    mistGeo.attributes.color.needsUpdate = true;
+  }
+
+  function resetBaitAtomization(newBaseMassG) {
+    if (Number.isFinite(newBaseMassG)) baseBaitMassG = Math.max(0, newBaseMassG);
+    baitSoakTime = 0;
+    currentBaitMassG = baseBaitMassG;
+    baitDissolving = baseBaitMassG > 0;
+    clearBaitMist();
+    if (Math.abs(rig.options.baitMassG - currentBaitMassG) > 1e-6) {
+      configureRig({ baitMassG: currentBaitMassG });
+    }
+  }
+
+  function spawnMistParticle(cx, cy, cz, radius) {
+    for (let i = 0; i < MIST_COUNT; i++) {
+      const p = mistPool[i];
+      if (p.active) continue;
+      // 均匀球面采样，粒子从饵球外表面剥离
+      const u = Math.random() * 2 - 1, theta = Math.random() * Math.PI * 2;
+      const s = Math.sqrt(Math.max(0, 1 - u * u));
+      const nx = s * Math.cos(theta), ny = u, nz = s * Math.sin(theta);
+      mistPos[i * 3] = cx + nx * radius * 0.96;
+      mistPos[i * 3 + 1] = cy + ny * radius * 0.96;
+      mistPos[i * 3 + 2] = cz + nz * radius * 0.96;
+      const isCrumb = Math.random() < 0.35;
+      p.active = true;
+      p.age = 0;
+      p.life = isCrumb ? (1.2 + Math.random() * 1.4) : (1.8 + Math.random() * 1.8);
+      p.vx = (Math.random() - 0.5) * 0.005 + nx * 0.0022;
+      p.vy = -(isCrumb ? (0.008 + Math.random() * 0.007) : (0.003 + Math.random() * 0.0045));
+      p.vz = (Math.random() - 0.5) * 0.005 + nz * 0.0022;
+      p.r = isCrumb ? 0.56 : 0.78;
+      p.g = isCrumb ? 0.40 : 0.64;
+      p.b = isCrumb ? 0.22 : 0.42;
+      return;
+    }
+  }
+
+  function updateBaitAtomization(dt) {
+    if (dt <= 0) return;
+    const n = rigState.nodes, o = rigState.options;
+    const submerged = [0, 1].map(k => n.hooks[k].y - P.constants.BAIT_OFFSET < WATER_Y);
+    const anySubmerged = submerged[0] || submerged[1];
+    let dissolveFraction = 0;
+    if (baseBaitMassG > 0 && anySubmerged) {
+      const residualMassG = baseBaitMassG * BAIT_RESIDUAL_RATIO;
+      if (baitDissolving) {
+        baitSoakTime += dt;
+        const span = baseBaitMassG - residualMassG;
+        let targetMassG = residualMassG + span * Math.exp(-baitSoakTime / BAIT_DISSOLVE_TAU);
+        if (targetMassG - residualMassG < 0.0018) {
+          targetMassG = residualMassG;
+          baitDissolving = false;
+        }
+        dissolveFraction = span > 1e-6 ? Math.max(0, (targetMassG - residualMassG) / span) : 0;
+        if (Math.abs(targetMassG - currentBaitMassG) >= 0.0008 || (!baitDissolving && currentBaitMassG !== residualMassG)) {
+          currentBaitMassG = targetMassG;
+          configureRig({ baitMassG: currentBaitMassG });
+        }
+      }
+    }
+
+    if (baitDissolving && dissolveFraction > 0.01 && o.baitRadius > 0) {
+      baitEmitCarry += dt * (28 * (0.2 + 0.8 * dissolveFraction));
+      while (baitEmitCarry >= 1) {
+        baitEmitCarry -= 1;
+        const k = Math.random() < 0.5 ? 0 : 1;
+        if (!submerged[k]) continue;
+        const bx = n.hooks[k].x + (k === 0 ? 0.0022 : -0.0022);
+        const by = n.hooks[k].y - P.constants.BAIT_OFFSET;
+        const bz = n.hooks[k].z;
+        spawnMistParticle(bx, by, bz, o.baitRadius);
+      }
+    }
+
+    let dirty = false;
+    for (let i = 0; i < MIST_COUNT; i++) {
+      const p = mistPool[i];
+      if (!p.active) continue;
+      dirty = true;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        mistPos[i * 3 + 1] = -10;
+        mistCol[i * 3] = 0; mistCol[i * 3 + 1] = 0; mistCol[i * 3 + 2] = 0;
+        continue;
+      }
+      // 水中微小扩散与缓沉
+      const drag = Math.exp(-dt * 1.4);
+      p.vx *= drag; p.vz *= drag;
+      const sway = Math.sin(t * 1.3 + i * 1.7) * 0.0012;
+      let x = mistPos[i * 3] + (p.vx + sway) * dt;
+      let y = mistPos[i * 3 + 1] + p.vy * dt;
+      let z = mistPos[i * 3 + 2] + p.vz * dt;
+      if (y < GRAVEL_Y + 0.004) { y = GRAVEL_Y + 0.004; p.vy = 0; p.vx *= 0.85; p.vz *= 0.85; }
+      if (y > WATER_Y - 0.004) y = WATER_Y - 0.004;
+      mistPos[i * 3] = x; mistPos[i * 3 + 1] = y; mistPos[i * 3 + 2] = z;
+      const u = p.age / p.life;
+      const fade = u < 0.12 ? (u / 0.12) : Math.pow(1 - (u - 0.12) / 0.88, 1.3);
+      mistCol[i * 3] = p.r * fade;
+      mistCol[i * 3 + 1] = p.g * fade;
+      mistCol[i * 3 + 2] = p.b * fade;
+    }
+    if (dirty) {
+      mistGeo.attributes.position.needsUpdate = true;
+      mistGeo.attributes.color.needsUpdate = true;
+    }
   }
 
   /* =========================== 交互 =========================== */
@@ -856,6 +1093,7 @@ window.__FLOAT_APP_READY__ = (async function () {
   // “重置落水”只重置初态；提竿通过移动真实的固定竿尖边界传递张力。
   let castPhase = 0;
   function recast() {
+    resetBaitAtomization(physicsOptions.baitMassG);
     rig.reset({cast:true});fishSimulation.rebase();castPhase=0;splashT=.45;
     syncRig();updateHUD();
   }
@@ -1231,6 +1469,7 @@ window.__FLOAT_APP_READY__ = (async function () {
     physicsOptions.baitMassG=val('baitMass');
     const fields={waterTemp:'waterDensity',lineMaterial:'lineMaterial',lineDiameter:'mainDiameter',subDiameter:'subDiameter',baitMass:'baitMassG'};
     const key=event&&fields[event.target.id];
+    if(!key||key==='baitMassG')resetBaitAtomization(physicsOptions.baitMassG);
     configureRig(key?{[key]:physicsOptions[key]}:physicsOptions);
     rigState=rig.snapshot();currentEvaluation=rigState.evaluation;
     updateHUD();
@@ -1306,15 +1545,51 @@ window.__FLOAT_APP_READY__ = (async function () {
     const axis=vec(n.floatTop).sub(vec(n.floatFoot)).normalize();
     floatGroup.position.copy(vec(n.floatTop));floatGroup.quaternion.setFromUnitVectors(up,axis);
     floatSeat.position.copy(vec(n.floatFoot));floatSeat.quaternion.copy(floatGroup.quaternion);
-    function strand(item,curve){
+    const baitSpheres = o.baitMassG > 0 && o.baitRadius > 0
+      ? [0, 1].map(m => ({
+          center: new T.Vector3(n.hooks[m].x + (m === 0 ? 0.0022 : -0.0022), n.hooks[m].y - P.constants.BAIT_OFFSET, n.hooks[m].z),
+          radius: o.baitRadius + o.subDiameter * 0.5 + 0.0006,
+          fallbackX: m === 0 ? -1 : 1
+        }))
+      : [];
+    function deflectAroundBaits(points) {
+      if (!baitSpheres.length || points.length < 3) return;
+      const clampOut = () => {
+        for (let i = 1; i < points.length - 1; i++) {
+          const p = points[i];
+          for (const s of baitSpheres) {
+            const dx = p.x - s.center.x, dy = p.y - s.center.y, dz = p.z - s.center.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < s.radius) {
+              let nx = dx, ny = dy * 0.25, nz = dz, len = Math.hypot(nx, ny, nz);
+              if (len < 1e-6) { nx = s.fallbackX; ny = 0; nz = 0; len = 1; }
+              p.set(s.center.x + (nx / len) * s.radius, s.center.y + (ny / len) * s.radius, s.center.z + (nz / len) * s.radius);
+            }
+          }
+        }
+      };
+      for (let pass = 0; pass < 3; pass++) {
+        clampOut();
+        for (let i = 1; i < points.length - 1; i++) {
+          points[i].set(
+            points[i - 1].x * 0.25 + points[i].x * 0.5 + points[i + 1].x * 0.25,
+            points[i - 1].y * 0.25 + points[i].y * 0.5 + points[i + 1].y * 0.25,
+            points[i - 1].z * 0.25 + points[i].z * 0.5 + points[i + 1].z * 0.25
+          );
+        }
+      }
+      clampOut();
+    }
+    function strand(item,curve,avoidBaits){
       const points=sampleCurve(curve,item.samples),radius=(item.isSub?o.subDiameter:o.mainDiameter)/2;
+      if(avoidBaits)deflectAroundBaits(points);
       updateTube(item.tube.geometry,item.samples,6,points,radius);
       const a=item.guide.geometry.attributes.position;
       for(let i=0;i<item.samples;i++)a.setXYZ(i,points[i].x,points[i].y,points[i].z);
       a.needsUpdate=true;item.guide.visible=showGuides;
     }
-    for(const key of ['wind','upper','lower'])strand(strands[key],rigState.curves[key]);
-    for(let k=0;k<2;k++)strand(strands.leaders[k],rigState.curves.leaders[k]);
+    for(const key of ['wind','upper','lower'])strand(strands[key],rigState.curves[key],false);
+    for(let k=0;k<2;k++)strand(strands.leaders[k],rigState.curves.leaders[k],true);
     function tangentAt(p,curves){
       let best=Infinity,tangent=up;
       for(const curve of curves)for(let i=1;i<curve.length;i++){
@@ -1345,9 +1620,9 @@ window.__FLOAT_APP_READY__ = (async function () {
     swivelGroup.position.copy(vec(n.swivel));
     for(let k=0;k<2;k++){
       hooks[k].position.copy(vec(n.hooks[k]));
-      const bait=hooks[k].children[2];
+      const bait=hooks[k].userData.bait;
       bait.scale.setScalar(o.baitRadius/.0042);bait.visible=o.baitMassG>0;
-      bait.position.set(0,-P.constants.BAIT_OFFSET,0);
+      bait.position.set(0.0022,-P.constants.BAIT_OFFSET,0);
     }
     syncRod(n.rod);
     return rigState;
@@ -1383,6 +1658,8 @@ window.__FLOAT_APP_READY__ = (async function () {
     fishSimulation.setPaused(paused);
     const dt=fishSimulation.advance(realDt)*fishSimulation.fixedDt;
     t += dt;
+    // 饵料入水雾化减重与粉雾粒子
+    updateBaitAtomization(dt);
     // Fixed physics clock; float transform only consumes original rig output.
     syncRig();
     const fishFrame=fishSimulation.snapshot(rigState,{includeHistory:refreshPanel});
